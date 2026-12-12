@@ -287,12 +287,24 @@ export function reduce(state: State, event: Event): Result {
     }
 
     case 'maxPowerFetched': {
-      const d = state.devices.find((x) => x.ip === event.ip);
-      const address = d && addressOf(d);
-      if (event.power_W !== null && address && canPublish(state.conn)) {
-        effects.push(publish(address, 'maxPower_W', { observedAt: event.now, maximumPowerOutput_W: event.power_W }, true));
+      let next = state;
+      const power = event.power_W;
+      const found = state.devices.find((x) => x.ip === event.ip);
+      const limits = found?.identity?.limits;
+      if (power !== null && found?.identity && limits && (power > limits.max_W || power < limits.min_W)) {
+        // The device's own setting is outside the limits its getDeviceInfo reports (an EZ1 set to 1130 W
+        // reporting a 1000 W max), so the device allows it. Widen the limits to include it and announce
+        // again, or HA rejects every state message against the slider's range.
+        const widened = { min_W: Math.min(limits.min_W, power), max_W: Math.max(limits.max_W, power) };
+        effects.push({ type: 'log', level: 'warn', message: `Max power ${power} W is outside the reported limits ${limits.min_W}-${limits.max_W} W: widening them to ${widened.min_W}-${widened.max_W} W` });
+        next = withDevice(state, event.ip, (x) => maybeAnnounce(state, { ...x, identity: { ...x.identity!, limits: widened }, announced: false }, effects));
       }
-      return { state, effects };
+      const d = next.devices.find((x) => x.ip === event.ip);
+      const address = d && addressOf(d);
+      if (power !== null && address && canPublish(state.conn)) {
+        effects.push(publish(address, 'maxPower_W', { observedAt: event.now, maximumPowerOutput_W: power }, true));
+      }
+      return { state: next, effects };
     }
 
     case 'maxPowerSet': {
