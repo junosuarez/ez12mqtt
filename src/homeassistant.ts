@@ -35,6 +35,13 @@ interface DiscoveryPayload {
   max?: number;
 }
 
+/** A template adding two status fields. Each is null while the inverter is offline or asleep, and
+ * null + null throws in HA's template engine, logging a warning on every status message all night.
+ * HA's MQTT sensor reads the rendered "None" as unknown. */
+export function sum(a: string, b: string): string {
+  return `{% if value_json.${a} is number and value_json.${b} is number %}{{ value_json.${a} + value_json.${b} }}{% else %}None{% endif %}`;
+}
+
 const components: Record<string, ComponentDef> = {
   channel1Power_W: { name: 'Channel 1 Power', type: 'sensor', device_class: 'power', state_class: 'measurement', unit: 'W' },
   channel1EnergySinceStartup_kWh: { name: 'Channel 1 Energy Since Startup', type: 'sensor', device_class: 'energy', state_class: 'total_increasing', unit: 'kWh' },
@@ -42,8 +49,8 @@ const components: Record<string, ComponentDef> = {
   channel2Power_W: { name: 'Channel 2 Power', type: 'sensor', device_class: 'power', state_class: 'measurement', unit: 'W' },
   channel2EnergySinceStartup_kWh: { name: 'Channel 2 Energy Since Startup', type: 'sensor', device_class: 'energy', state_class: 'total_increasing', unit: 'kWh' },
   channel2EnergyLifetime_kWh: { name: 'Channel 2 Energy Lifetime', type: 'sensor', device_class: 'energy', state_class: 'total_increasing', unit: 'kWh', subtopic: 'energy', value_template: '{{ value_json.channel2EnergyLifetime_kWh }}' },
-  totalPower_W: { name: 'Total Power', type: 'sensor', device_class: 'power', state_class: 'measurement', unit: 'W', value_template: '{{ value_json.channel1Power_W + value_json.channel2Power_W }}' },
-  totalEnergySinceStartup_kWh: { name: 'Total Energy Since Startup', type: 'sensor', device_class: 'energy', state_class: 'total_increasing', unit: 'kWh', value_template: '{{ value_json.channel1EnergySinceStartup_kWh + value_json.channel2EnergySinceStartup_kWh }}' },
+  totalPower_W: { name: 'Total Power', type: 'sensor', device_class: 'power', state_class: 'measurement', unit: 'W', value_template: sum('channel1Power_W', 'channel2Power_W') },
+  totalEnergySinceStartup_kWh: { name: 'Total Energy Since Startup', type: 'sensor', device_class: 'energy', state_class: 'total_increasing', unit: 'kWh', value_template: sum('channel1EnergySinceStartup_kWh', 'channel2EnergySinceStartup_kWh') },
   totalEnergyLifetime_kWh: { name: 'Total Energy Lifetime', type: 'sensor', device_class: 'energy', state_class: 'total_increasing', unit: 'kWh', subtopic: 'energy', value_template: '{{ value_json.totalEnergyLifetime_kWh }}' },
   isOffGrid: { name: 'Off-Grid', type: 'binary_sensor', device_class: 'problem' },
   isOutputFault: { name: 'Output Fault', type: 'binary_sensor', device_class: 'problem' },

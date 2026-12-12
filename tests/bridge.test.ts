@@ -158,6 +158,25 @@ describe('bridge reducer — max power commands', () => {
     assert.deepEqual(effects.filter((e) => e.type === 'setMaxPower').map((e) => e.type === 'setMaxPower' && e.power_W), [650]);
   });
 
+  it('widens the limits to a setting the device reports beyond them, and announces them again', () => {
+    // An EZ1 reporting maxPower 1000 held a 1130 W setting: HA rejected every maxPower_W message
+    // ("Invalid value ... range 40.0 - 1000.0"), ~500 a day.
+    const { state, effects } = run(ready(), [{ type: 'maxPowerFetched', ip: IP, now: 2, power_W: 1130 }]);
+    const announce = effects.find((e) => e.type === 'announce');
+    assert.ok(announce && announce.type === 'announce');
+    assert.deepEqual(announce.limits, { min_W: 30, max_W: 1130 });
+    const order = effects.map((e) => e.type === 'publishDevice' ? e.subtopic : e.type);
+    assert.ok(order.indexOf('announce') < order.indexOf('maxPower_W'), `announce before the state: ${order}`);
+    assert.deepEqual(state.devices[0].identity?.limits, { min_W: 30, max_W: 1130 });
+    const set = run(state, [command('1130')]).effects;
+    assert.ok(set.some((e) => e.type === 'setMaxPower' && e.power_W === 1130));
+  });
+
+  it('leaves the limits and discovery alone for a setting within them', () => {
+    const { effects } = run(ready(), [{ type: 'maxPowerFetched', ip: IP, now: 2, power_W: 600 }]);
+    assert.ok(!effects.some((e) => e.type === 'announce'));
+  });
+
   it('reports a failed set as a failure, and republishes the real value', () => {
     const { effects } = run(ready(), [{ type: 'maxPowerSet', ip: IP, requested_W: 600, ok: false }]);
     assert.ok(effects.some((e) => e.type === 'log' && e.level === 'warn' && e.message.includes('failed')));
